@@ -1,0 +1,12 @@
+CorrelationId: 9956b472-91ce-48ac-bfa3-54031352231c
+UTC DateTime: 01/18/2026 20:11:44
+
+The following files/folders have not been downloaded
+0. ???? ????? 06-07/ClientApp/build/classes/.netbeans_automatic_build
+1. ???? ????? 06-07/ClientApp/build/classes/.netbeans_update_resources
+2. ???? ????? 06-07/JavaLambda/build/classes/.netbeans_automatic_build
+3. ???? ????? 06-07/JavaLambda/build/classes/.netbeans_update_resources
+4. ???? ????? 06-07/JavaStream/build/classes/.netbeans_automatic_build
+5. ???? ????? 06-07/JavaStream/build/classes/.netbeans_update_resources
+6. ???? ????? 06-07/ServerApp/build/classes/.netbeans_automatic_build
+7. ???? ????? 06-07/ServerApp/build/classes/.netbeans_update_resources
