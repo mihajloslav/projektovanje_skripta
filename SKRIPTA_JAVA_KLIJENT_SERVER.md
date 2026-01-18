@@ -646,13 +646,123 @@ public class Primer07 {
 }
 ```
 
-### 2.8 PreparedStatement - Bezbedni upiti
+### 2.8 PreparedStatement - Bezbedni upiti ⚡
 
-**PreparedStatement** je bolja alternativa za Statement jer:
-- ✅ **Sprečava SQL Injection napade**
-- ✅ **Poboljšava performanse** (kompajliranje upita se dešava samo jednom)
-- ✅ **Automatski escaped specijalne karaktere**
-- ✅ **Čitljiviji kod**
+**PreparedStatement** je bolja alternativa za Statement i UVEK bi trebalo da se koristi umesto običnog Statement-a!
+
+#### ⚠️ Zašto Statement nije bezbedan?
+
+```java
+// ❌ OPASNO - SQL Injection napad!
+String username = "admin";
+String password = "' OR '1'='1"; // Hakerski input!
+
+String query = "SELECT * FROM user WHERE username='" + username + 
+               "' AND password='" + password + "'";
+// Rezultat: SELECT * FROM user WHERE username='admin' AND password='' OR '1'='1'
+// Ovo vraća SVE korisnike jer je '1'='1' uvek TRUE!
+
+Statement stmt = connection.createStatement();
+ResultSet rs = stmt.executeQuery(query);
+// Haker je ušao bez lozinke! 😱
+```
+
+#### ✅ PreparedStatement sprečava SQL Injection
+
+```java
+// ✅ BEZBEDNO - Parametrizovani upit
+String query = "SELECT * FROM user WHERE username=? AND password=?";
+
+PreparedStatement stmt = connection.prepareStatement(query);
+stmt.setString(1, username);  // Automatski escapes specijalne karaktere
+stmt.setString(2, password);  // ' OR '1'='1 se tretira kao obična STRING vrednost
+
+ResultSet rs = stmt.executeQuery();
+// Napad je blokiran! 🛡️
+```
+
+#### 🚀 PreparedStatement je brži!
+
+```java
+// ❌ Statement - sporo za više upita
+for (int i = 0; i < 1000; i++) {
+    String query = "INSERT INTO person (name, age) VALUES ('" + name + "', " + age + ")";
+    Statement stmt = conn.createStatement();
+    stmt.executeUpdate(query);  // Kompajlira se 1000 puta!
+    stmt.close();
+}
+
+// ✅ PreparedStatement - brzo!
+String query = "INSERT INTO person (name, age) VALUES (?, ?)";
+PreparedStatement stmt = conn.prepareStatement(query);  // Kompajlira se JEDNOM!
+
+for (int i = 0; i < 1000; i++) {
+    stmt.setString(1, name);
+    stmt.setInt(2, age);
+    stmt.executeUpdate();  // Samo izvršava, ne kompajlira ponovo
+}
+stmt.close();
+```
+
+#### 📝 Kako koristiti PreparedStatement
+
+**Korak 1:** Kreiraj upit sa **?** umesto vrednosti
+```java
+String query = "INSERT INTO person (firstname, lastname, age) VALUES (?, ?, ?)";
+```
+
+**Korak 2:** Pripremi PreparedStatement
+```java
+PreparedStatement stmt = connection.prepareStatement(query);
+```
+
+**Korak 3:** Postavi parametre (brojanje počinje od 1!)
+```java
+stmt.setString(1, "Petar");     // Prvi ?
+stmt.setString(2, "Petrović");  // Drugi ?
+stmt.setInt(3, 25);             // Treći ?
+```
+
+**Korak 4:** Izvrši upit
+```java
+int rows = stmt.executeUpdate();  // Za INSERT, UPDATE, DELETE
+// ili
+ResultSet rs = stmt.executeQuery();  // Za SELECT
+```
+
+#### 🎯 Metode za postavljanje parametara
+
+```java
+PreparedStatement stmt = conn.prepareStatement(
+    "INSERT INTO person (name, age, salary, birthday, married, data) VALUES (?,?,?,?,?,?)"
+);
+
+// String
+stmt.setString(1, "Ana Anić");
+
+// Brojevi
+stmt.setInt(2, 25);
+stmt.setLong(3, 50000L);
+stmt.setDouble(4, 3.14);
+
+// Datumi
+stmt.setDate(5, Date.valueOf("2000-01-15"));
+stmt.setDate(5, Date.valueOf(LocalDate.now()));
+stmt.setTimestamp(5, Timestamp.valueOf(LocalDateTime.now()));
+
+// Boolean
+stmt.setBoolean(6, true);
+
+// Null vrednosti
+stmt.setNull(7, Types.VARCHAR);
+stmt.setNull(8, Types.INTEGER);
+
+// Byte array (za slike, fajlove)
+byte[] data = Files.readAllBytes(Path.of("image.jpg"));
+stmt.setBytes(9, data);
+```
+
+#### 💡 Kompletan primer sa transakcijama
 
 ```java
 package primer08;
@@ -665,53 +775,59 @@ import java.util.List;
 public class Primer08 {
     public static void main(String[] args) {
         Connection connection = null;
+        PreparedStatement statement = null;
+        
         try {
+            // 1. Uspostavi konekciju
             String url = "jdbc:mysql://localhost:3307/prosoft25";
             connection = DriverManager.getConnection(url, "root", "");
             System.out.println("Konekcija sa bazom podataka uspesno uspostavljena!");
             
-            // Isključujemo automatsko commit-ovanje
+            // 2. Isključi auto-commit (ručno upravljanje transakcijama)
             connection.setAutoCommit(false);
 
+            // 3. Pripremi podatke
             List<City> cities = new ArrayList<>();
             cities.add(new City(11000L, "Beograd"));
             cities.add(new City(85330L, "Kotor"));
             cities.add(new City(21000L, "Novi Sad"));
             
-            // Upit sa parametrima (?)
-            String query = "INSERT INTO city (zip_code, name) VALUES (?,?)";
+            // 4. Pripremi upit
+            String query = "INSERT INTO city (zip_code, name) VALUES (?, ?)";
             System.out.println("Upit: " + query);
-            
-            // PreparedStatement umesto Statement
-            PreparedStatement statement = connection.prepareStatement(query);
+            statement = connection.prepareStatement(query);
             
             try {
+                // 5. Izvrši sve operacije
                 for (City city : cities) {
-                    // Postavljanje parametara (indeksi počinju od 1!)
-                    statement.setLong(1, city.getZipcode());
-                    statement.setString(2, city.getName());
+                    statement.setLong(1, city.getZipcode());    // Prvi ?
+                    statement.setString(2, city.getName());     // Drugi ?
                     statement.executeUpdate();
+                    System.out.println("Dodat grad: " + city.getName());
                 }
                 
-                // Potvrđivanje transakcije
+                // 6. Ako su sve operacije uspešne - COMMIT
                 connection.commit();
-                System.out.println("Svi upiti su uspesno izvrseni i uspesno je potvrdjena transakcija!");
+                System.out.println("✓ Svi upiti su uspesno izvrseni i transakcija je potvrdjena!");
                 
             } catch (SQLException ex) {
-                // Poništavanje transakcije u slučaju greške
+                // 7. Ako bilo šta pođe po zlu - ROLLBACK
                 connection.rollback();
-                System.out.println("Desila se greska prilikom izvrsavanja upita: " + ex.getMessage() +
-                                 "\nUspesno ponistena transakcija!");
+                System.out.println("✗ Greska prilikom izvrsavanja upita: " + ex.getMessage());
+                System.out.println("✓ Transakcija je ponistena!");
                 throw ex;
             }
-            statement.close();
         
         } catch (SQLException ex) {
             System.out.println("Desila se greska: " + ex.getMessage());
+            ex.printStackTrace();
         } finally {
+            // 8. UVEK zatvori resurse
             try {
+                if (statement != null) statement.close();
                 if (connection != null && !connection.isClosed()) {
                     connection.close();
+                    System.out.println("Konekcija sa bazom uspesno raskinuta!");
                 }
             } catch (SQLException ex) {
                 System.out.println("Greska prilikom zatvaranja konekcije!");
@@ -721,40 +837,250 @@ public class Primer08 {
 }
 ```
 
-### 2.9 Transakcije u JDBC
+#### 📊 Statement vs PreparedStatement - Uporedni prikaz
 
-**Transakcija** je logička jedinica rada koja se izvršava kao celina - ili sve operacije uspeju ili se sve poništavaju.
+| Feature | Statement | PreparedStatement |
+|---------|-----------|-------------------|
+| **SQL Injection** | ❌ Ranjiv | ✅ Zaštićen |
+| **Performanse** | ❌ Sporo (kompajlira svaki put) | ✅ Brzo (kompajlira jednom) |
+| **Čitljivost** | ❌ Težak za čitanje | ✅ Čitljiv |
+| **Specijalni karakteri** | ❌ Mora ručno escape-ovati | ✅ Automatski |
+| **Batch operacije** | ❌ Teško | ✅ Lako |
+| **Parametrizacija** | ❌ Konkatenacija stringova | ✅ Sigurno postavljanje parametara |
 
-**ACID osobine transakcija:**
-- **A**tomicity - Sve ili ništa
-- **C**onsistency - Baza ostaje u konzistentnom stanju
-- **I**solation - Transakcije ne utiču jedna na drugu
-- **D**urability - Promene su trajne nakon commit-a
+**Pravilo:** **UVEK koristi PreparedStatement** osim ako upitu ne treba parametar (vrlo retko)!
 
+### 2.9 Transakcije u JDBC - Sve ili ništa! ⚛️
+
+**Transakcija** je logička jedinica rada koja se izvršava kao celina - **ili sve operacije uspeju ili se sve poništavaju**.
+
+#### 🎯 Šta je transakcija?
+
+Zamislite bankovni transfer:
+```
+1. Smanji račun A za 100 dinara
+2. Povećaj račun B za 100 dinara
+```
+
+**Problem:** Šta ako server padne nakon koraka 1?
+- Račun A je umanjen za 100 din
+- Račun B nije dobio 100 din
+- **Novac je nestao!** 😱
+
+**Rešenje:** **Transakcija!**
+- Ako oba koraka uspeju → COMMIT (potvrdi)
+- Ako bilo šta ne uspe → ROLLBACK (vrati sve nazad)
+
+#### ACID osobine transakcija
+
+**A**tomicity (Atomičnost)
+- Sve operacije uspevaju ili sve padaju
+- Nema pola-pola stanja
+
+**C**onsistency (Konzistentnost)
+- Baza ostaje u valideom stanju
+- Ograničenja (constraints) se poštuju
+
+**I**solation (Izolacija)
+- Transakcije ne utiču jedna na drugu
+- Svaka transakcija vidi konzistentno stanje
+
+**D**urability (Trajnost)
+- Nakon commit-a, promene su trajne
+- Čak i ako server padne, promene ostaju
+
+#### 🔧 Kako koristiti transakcije u JDBC-u
+
+**Korak 1:** Isključi auto-commit
 ```java
-// Isključi auto-commit
 connection.setAutoCommit(false);
+```
 
+**Korak 2:** Izvrši više operacija
+```java
 try {
-    // Više operacija...
     statement1.executeUpdate(query1);
     statement2.executeUpdate(query2);
     statement3.executeUpdate(query3);
     
-    // Potvrdi transakciju
+    // Ako sve prođe OK - COMMIT
     connection.commit();
 } catch (SQLException ex) {
-    // Poništi sve promene
+    // Ako bilo šta ne uspe - ROLLBACK
     connection.rollback();
     throw ex;
 }
 ```
 
+**Korak 3:** Vrati auto-commit (opciono)
+```java
+connection.setAutoCommit(true);
+```
+
+#### 💡 Detaljni primer - Bankarski transfer
+
+```java
+public class BankTransfer {
+    public static void transferMoney(Connection conn, int fromAccount, int toAccount, double amount) 
+            throws SQLException {
+        
+        // Isključi auto-commit
+        conn.setAutoCommit(false);
+        
+        PreparedStatement deductStmt = null;
+        PreparedStatement addStmt = null;
+        
+        try {
+            // Korak 1: Proveri da li ima dovoljno novca
+            PreparedStatement checkStmt = conn.prepareStatement(
+                "SELECT balance FROM account WHERE id = ?"
+            );
+            checkStmt.setInt(1, fromAccount);
+            ResultSet rs = checkStmt.executeQuery();
+            
+            if (rs.next()) {
+                double balance = rs.getDouble("balance");
+                if (balance < amount) {
+                    throw new SQLException("Nedovoljno sredstava!");
+                }
+            } else {
+                throw new SQLException("Račun ne postoji!");
+            }
+            rs.close();
+            checkStmt.close();
+            
+            // Korak 2: Oduzmi novac sa prvog računa
+            deductStmt = conn.prepareStatement(
+                "UPDATE account SET balance = balance - ? WHERE id = ?"
+            );
+            deductStmt.setDouble(1, amount);
+            deductStmt.setInt(2, fromAccount);
+            int rows1 = deductStmt.executeUpdate();
+            System.out.println("Oduzeto " + amount + " sa računa " + fromAccount);
+            
+            // !!! Ovde može pasti server - transakcija štiti podatke !!!
+            
+            // Korak 3: Dodaj novac na drugi račun
+            addStmt = conn.prepareStatement(
+                "UPDATE account SET balance = balance + ? WHERE id = ?"
+            );
+            addStmt.setDouble(1, amount);
+            addStmt.setInt(2, toAccount);
+            int rows2 = addStmt.executeUpdate();
+            System.out.println("Dodato " + amount + " na račun " + toAccount);
+            
+            // Ako su oba updata uspešna - COMMIT
+            conn.commit();
+            System.out.println("✓ Transfer uspešno završen!");
+            
+        } catch (SQLException ex) {
+            // Ako bilo šta ne uspe - ROLLBACK
+            System.out.println("✗ Greška tokom transfera: " + ex.getMessage());
+            System.out.println("⟲ Vraćam sve promene nazad...");
+            conn.rollback();
+            System.out.println("✓ Sve promene su poništene!");
+            throw ex;
+            
+        } finally {
+            // Zatvori resurse
+            if (deductStmt != null) deductStmt.close();
+            if (addStmt != null) addStmt.close();
+        }
+    }
+}
+```
+
+#### 🎬 Scenario bez transakcije (LOŠE!)
+
+```java
+// ❌ BEZ TRANSAKCIJE
+connection.setAutoCommit(true);  // Svaki upit se commit-uje odmah!
+
+// Oduzmi novac
+stmt.executeUpdate("UPDATE account SET balance = balance - 100 WHERE id = 1");
+// COMMIT se dešava ovde!
+
+// Server pada! 💥
+
+// Dodaj novac (nikada se ne izvrši)
+stmt.executeUpdate("UPDATE account SET balance = balance + 100 WHERE id = 2");
+
+// Rezultat: Novac je nestao! 😱
+```
+
+#### ✅ Scenario sa transakcijom (DOBRO!)
+
+```java
+// ✅ SA TRANSAKCIJOM
+connection.setAutoCommit(false);  // Ručno upravljanje
+
+try {
+    // Oduzmi novac
+    stmt.executeUpdate("UPDATE account SET balance = balance - 100 WHERE id = 1");
+    // Još nije commit-ovano!
+    
+    // Server pada! 💥
+    
+    // Dodaj novac
+    stmt.executeUpdate("UPDATE account SET balance = balance + 100 WHERE id = 2");
+    
+    connection.commit();  // Tek ovde se commit-uje SVE
+    
+} catch (Exception ex) {
+    connection.rollback();  // Ako server padne, SVE se poništava!
+}
+
+// Rezultat: Novac je bezbedan! 🛡️
+```
+
+#### 🎯 Pravila za transakcije
+
+1. **UVEK koristi try-catch-finally**
+   ```java
+   connection.setAutoCommit(false);
+   try {
+       // Operacije
+       connection.commit();
+   } catch (SQLException ex) {
+       connection.rollback();
+       throw ex;
+   } finally {
+       connection.close();
+   }
+   ```
+
+2. **Uvek radi ROLLBACK u catch bloku**
+   - Ako dođe do greške, SVE promene moraju biti poništene
+
+3. **COMMIT samo kada su SVE operacije uspešne**
+   - Ne commit-uj posle svake operacije
+   - Commit-uj na kraju kada sve prođe
+
+4. **Zatvori resurse u finally bloku**
+   - Konekcije, Statement-i, ResultSet-ovi
+
+5. **Ne zaboravi setAutoCommit(false)**
+   - Bez ovoga, svaka operacija se automatski commit-uje
+   - Transakcija nema smisla
+
+#### 🔍 Kada koristiti transakcije?
+
+**UVEK koristi transakcije kada:**
+- ✅ Više operacija mora da uspe zajedno (bankarski transfer)
+- ✅ Upisujete u više tabela odjednom
+- ✅ Radite kritične operacije (npr. kreiranje računa)
+- ✅ Podaci moraju biti konzistentni
+
+**Možete preskočiti transakcije za:**
+- ❌ Jednostavnu SELECT operaciju
+- ❌ Jednu INSERT operaciju koja ne zavisi od drugih
+- ❌ Logovanje ili audit trail
+
 **Važno:**
 - Uvek koristi `try-catch` za upravljanje transakcijama
 - U `catch` bloku pozovi `rollback()`
 - Nakon uspešnih operacija pozovi `commit()`
-- Ne zaboravi da vratiš `setAutoCommit(true)` ako je potrebno
+- Zatvori sve resurse u `finally` bloku
 
 ---
 
@@ -762,33 +1088,111 @@ try {
 
 ### 3.1 Šta su Lambda izrazi?
 
-**Lambda izraz** je anonimna funkcija - funkcija bez imena koja se može proslediti kao argument.
+**Lambda izraz** je anonimna funkcija - funkcija bez imena koja se može proslediti kao argument. Lambda izrazi su uvedeni u Java 8 i omogućavaju pisanje kraćeg, čitljivijeg koda.
 
-**Sintaksa:**
+**Zašto koristiti Lambda izraze?**
+- 🎯 Kod je kraći i čitljiviji
+- 🎯 Manje "boilerplate" koda
+- 🎯 Funkcije se mogu proslediti kao argumenti
+- 🎯 Omogućavaju funkcionalno programiranje u Java-i
+
+**Osnovni format Lambda izraza:**
+
 ```java
-(parametri) -> { telo funkcije }
+// Format 1: Sa vitičastim zagradama i return statement-om
+(parametri) -> { 
+    // više linija koda
+    return rezultat;
+}
+
+// Format 2: Jedna linija bez vitičastih zagrada
+(parametri) -> izraz
+
+// Format 3: Jedan parametar bez zagrada
+parametar -> izraz
+
+// Format 4: Bez parametara
+() -> izraz
+```
+
+**Konkretni primeri:**
+
+```java
+// Bez parametara
+() -> System.out.println("Hello")
+() -> 42
+() -> { return 3.14; }
+
+// Jedan parametar
+x -> x * x
+(x) -> x * x
+x -> { return x * x; }
+
+// Više parametara
+(x, y) -> x + y
+(x, y) -> { 
+    int sum = x + y;
+    return sum;
+}
+
+// Sa tipovima parametara (opciono)
+(int x, int y) -> x + y
+(String s) -> s.length()
 ```
 
 ### 3.2 Funkcionalni interfejsi
 
-Lambda izrazi rade sa **funkcionalnim interfejsima** - interfejsima sa **jednom apstraktnom metodom**.
+**Funkcionalni interfejs** je interfejs sa **tačno jednom apstraktnom metodom** (SAM - Single Abstract Method).
+
+**Zašto je ovo važno?**
+Lambda izrazi mogu da zamene implementaciju samo funkcionalnih interfejsa. Kompajler zna da lambda mora da implementira tu jednu metodu.
 
 ```java
-@FunctionalInterface
+@FunctionalInterface  // Anotacija nije obavezna, ali je preporučena
 interface Printer {
-    void print(String message);
+    void print(String message);  // Samo jedna apstraktna metoda!
+    
+    // Dozvoljeno: default metode (Java 8+)
+    default void printTwice(String message) {
+        print(message);
+        print(message);
+    }
+    
+    // Dozvoljeno: static metode
+    static void info() {
+        System.out.println("I'm a printer");
+    }
 }
 ```
 
-### 3.3 Primer: Od klasa do lambda izraza
+**Primeri funkcionalnih interfejsa u Java-i:**
+- `Runnable` - `void run()`
+- `Comparator<T>` - `int compare(T o1, T o2)`
+- `Callable<V>` - `V call()`
+- `ActionListener` - `void actionPerformed(ActionEvent e)`
 
-#### Tradicionalni pristup - Implementacija interfejsa kroz klasu
+**❌ Ovo NIJE funkcionalni interfejs:**
+```java
+interface NotFunctional {
+    void method1();
+    void method2();  // Dve apstraktne metode - ne može lambda!
+}
+```
+
+### 3.3 Primer: Od klasa do lambda izraza - Evolucija koda
+
+Hajde da vidimo kako se kod razvija od tradicionalnog pristupa do lambda izraza.
+
+**Problem:** Treba nam interfejs koji štampa poruke u različitim formatima.
+
+#### Korak 1: Tradicionalni pristup - Implementacija kroz klasu
 
 ```java
 interface Printer {
     void print(String message);
 }
 
+// Posebna klasa za svaki format
 class XmlPrinter implements Printer {
     @Override
     public void print(String message) {
@@ -796,39 +1200,151 @@ class XmlPrinter implements Printer {
     }
 }
 
-// Upotreba
-Printer xmlPrinter = new XmlPrinter();
-xmlPrinter.print("Moja poruka...");
-```
-
-#### Anonimna klasa
-
-```java
-Printer htmlPrinter = new Printer() {
+class JsonPrinter implements Printer {
     @Override
     public void print(String message) {
-        System.out.println("<html>" + message + "</html>");
+        System.out.println("{\"msg\": \"" + message + "\"}");
     }
-};
-htmlPrinter.print("Moja poruka");
-```
-
-#### Lambda izraz - Kratak i čitljiv
-
-```java
-// Sa vitičastim zagradama
-Printer jsonPrinter = (message) -> {
-    System.out.println("{\"message\": \"" + message + "\"}");
-};
-
-// Bez vitičastih zagrada (za jednu liniju)
-Printer plainPrinter = (message) -> System.out.println(message);
-
-// Bez zagrada oko parametra (ako je samo jedan)
-Printer simplePrinter = message -> System.out.println(message);
+}
 
 // Upotreba
-plainPrinter.print("Moja poruka");
+public class Main {
+    public static void main(String[] args) {
+        Printer xmlPrinter = new XmlPrinter();
+        xmlPrinter.print("Moja poruka");  // Output: <xml>Moja poruka</xml>
+        
+        Printer jsonPrinter = new JsonPrinter();
+        jsonPrinter.print("Test");  // Output: {"msg": "Test"}
+    }
+}
+```
+
+**Problemi sa ovim pristupom:**
+- ❌ Moramo kreirati novu klasu za svaki format
+- ❌ Previše "boilerplate" koda
+- ❌ Kod je verbose (opširan)
+
+#### Korak 2: Anonimna klasa - Bolje, ali još uvek opširno
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        // Ne moramo kreirati posebnu klasu
+        Printer htmlPrinter = new Printer() {
+            @Override
+            public void print(String message) {
+                System.out.println("<html>" + message + "</html>");
+            }
+        };
+        htmlPrinter.print("Moja poruka");
+        
+        // Još jedan format
+        Printer markdownPrinter = new Printer() {
+            @Override
+            public void print(String message) {
+                System.out.println("**" + message + "**");
+            }
+        };
+        markdownPrinter.print("Bold text");
+    }
+}
+```
+
+**Prednosti:**
+- ✅ Ne moramo praviti novu klasu
+- ✅ Kod je na jednom mestu
+
+**Mane:**
+- ❌ Još uvek dosta koda za jednostavnu operaciju
+- ❌ Teško čitljivo kada ima više koda
+
+#### Korak 3: Lambda izraz - Najelegantnije rešenje! 🎯
+
+```java
+public class Main {
+    public static void main(String[] args) {
+        // Lambda sa vitičastim zagradama i više linija
+        Printer jsonPrinter = (message) -> {
+            String json = "{\"message\": \"" + message + "\"}";
+            System.out.println(json);
+        };
+        jsonPrinter.print("Test");
+        
+        // Lambda sa jednom linijom - bez vitičastih zagrada
+        Printer xmlPrinter = (message) -> System.out.println("<xml>" + message + "</xml>");
+        xmlPrinter.print("Hello");
+        
+        // Lambda bez zagrada oko parametra (samo jedan parametar)
+        Printer plainPrinter = message -> System.out.println(message);
+        plainPrinter.print("Simple message");
+        
+        // Još kraće - method reference
+        Printer shortPrinter = System.out::println;
+        shortPrinter.print("Very short!");
+    }
+}
+```
+
+**Prednosti Lambda izraza:**
+- ✅ Kratak i čitljiv kod
+- ✅ Fokus na "šta" umesto na "kako"
+- ✅ Manje buke u kodu
+- ✅ Lakše testiranje
+
+**Pravila za pisanje Lambda izraza:**
+
+1. **Zagrade oko parametara su opcione** kada imate **tačno jedan parametar**
+   ```java
+   x -> x * 2          // ✅ OK
+   (x) -> x * 2        // ✅ Takođe OK
+   (x, y) -> x + y     // ❌ Zagrade OBAVEZNE za više parametara
+   () -> 42            // ❌ Zagrade OBAVEZNE kada nema parametara
+   ```
+
+2. **Vitičaste zagrade su opcione** kada imate **tačno jedan izraz**
+   ```java
+   x -> x * 2                    // ✅ OK - vraća rezultat automatski
+   x -> { return x * 2; }        // ✅ OK - eksplicitan return
+   x -> {                        // ✅ OBAVEZNE za više linija
+       int result = x * 2;
+       return result;
+   }
+   ```
+
+3. **`return` statement je opcion** u lambda izrazu sa jednom linijom
+   ```java
+   x -> x * 2                    // ✅ Implicitni return
+   x -> { return x * 2; }        // ✅ Eksplicitan return
+   ```
+
+4. **Tipovi parametara su opcioni** (tip inference)
+   ```java
+   (String s) -> s.length()      // ✅ Sa tipom
+   s -> s.length()               // ✅ Bez tipa (kompajler zaključuje)
+   ```
+
+#### Uporedni prikaz sva tri pristupa:
+
+```java
+// TRADICIONALNA KLASA (10+ linija)
+class XmlPrinter implements Printer {
+    @Override
+    public void print(String message) {
+        System.out.println("<xml>" + message + "</xml>");
+    }
+}
+Printer p1 = new XmlPrinter();
+
+// ANONIMNA KLASA (5 linija)
+Printer p2 = new Printer() {
+    @Override
+    public void print(String message) {
+        System.out.println("<xml>" + message + "</xml>");
+    }
+};
+
+// LAMBDA IZRAZ (1 linija!) 🎉
+Printer p3 = message -> System.out.println("<xml>" + message + "</xml>");
 ```
 
 ### 3.4 Kompletan primer
@@ -869,35 +1385,246 @@ class XmlPrinter implements Printer {
 }
 ```
 
-### 3.5 Ugrađeni funkcionalni interfejsi
+### 3.5 Ugrađeni funkcionalni interfejsi - Java 8 java.util.function
 
-Java 8 donosi mnogo ugrađenih funkcionalnih interfejsa u `java.util.function` paketu:
+Java 8 donosi mnogo ugrađenih funkcionalnih interfejsa u `java.util.function` paketu. Ne morate više pisati svoje interfejse - koristite gotove!
 
-#### Predicate<T> - Testira uslov
+#### 1️⃣ Predicate<T> - Testira uslov (vraća boolean)
+
+**Signatura:** `boolean test(T t)`
 
 ```java
+import java.util.function.Predicate;
+
+// Provera da li je broj paran
 Predicate<Integer> isEven = num -> num % 2 == 0;
-System.out.println(isEven.test(4));  // true
-System.out.println(isEven.test(5));  // false
+System.out.println(isEven.test(4));   // true
+System.out.println(isEven.test(5));   // false
+
+// Provera da li je string prazan
+Predicate<String> isEmpty = s -> s.isEmpty();
+System.out.println(isEmpty.test(""));      // true
+System.out.println(isEmpty.test("test"));  // false
+
+// Provera da li osoba ima više od 18 godina
+Predicate<Person> isAdult = person -> person.getAge() >= 18;
+
+// Kombinovanje predikata
+Predicate<Integer> isPositive = num -> num > 0;
+Predicate<Integer> isPositiveAndEven = isPositive.and(isEven);
+System.out.println(isPositiveAndEven.test(4));   // true
+System.out.println(isPositiveAndEven.test(-4));  // false
 ```
 
-#### Function<T, R> - Transformiše tip T u tip R
+**Kada koristiti:** Za filtriranje, validaciju, provere uslova.
+
+#### 2️⃣ Function<T, R> - Transformiše tip T u tip R
+
+**Signatura:** `R apply(T t)`
 
 ```java
-Function<String, Integer> stringLength = str -> str.length();
+import java.util.function.Function;
+
+// String -> Integer (dužina stringa)
+Function<String, Integer> stringLength = s -> s.length();
 System.out.println(stringLength.apply("Hello"));  // 5
+
+// Integer -> String (konverzija)
+Function<Integer, String> intToString = num -> "Number: " + num;
+System.out.println(intToString.apply(42));  // "Number: 42"
+
+// Person -> String (ime)
+Function<Person, String> getFullName = person -> 
+    person.getFirstname() + " " + person.getLastname();
+
+// Kompozicija funkcija
+Function<String, String> toUpper = s -> s.toUpperCase();
+Function<String, String> addPrefix = s -> "Mr. " + s;
+Function<String, String> combined = toUpper.andThen(addPrefix);
+System.out.println(combined.apply("john"));  // "Mr. JOHN"
 ```
 
-#### Consumer<T> - Prima argument, ne vraća ništa
+**Kada koristiti:** Za transformacije, mapiranja, konverzije.
+
+#### 3️⃣ Consumer<T> - Prima argument, ne vraća ništa (void)
+
+**Signatura:** `void accept(T t)`
 
 ```java
+import java.util.function.Consumer;
+
+// Štampanje
 Consumer<String> printer = msg -> System.out.println(msg);
 printer.accept("Hello World");
+
+// Čuvanje u bazu
+Consumer<Person> saveToDB = person -> {
+    System.out.println("Saving: " + person.getName());
+    // databaseBroker.save(person);
+};
+
+// Logovanje
+Consumer<String> logger = message -> {
+    String timestamp = LocalDateTime.now().toString();
+    System.out.println("[" + timestamp + "] " + message);
+};
+
+// Kombinovanje consumer-a
+Consumer<String> printAndLog = printer.andThen(logger);
+printAndLog.accept("Important message");
 ```
 
-#### Supplier<T> - Ne prima argumente, vraća vrednost
+**Kada koristiti:** Za akcije bez povratne vrednosti (štampanje, čuvanje, logovanje).
+
+#### 4️⃣ Supplier<T> - Ne prima argumente, vraća vrednost
+
+**Signatura:** `T get()`
 
 ```java
+import java.util.function.Supplier;
+import java.time.LocalDate;
+
+// Generisanje random broja
+Supplier<Double> randomNumber = () -> Math.random();
+System.out.println(randomNumber.get());  // 0.123456...
+
+// Trenutni datum
+Supplier<LocalDate> currentDate = () -> LocalDate.now();
+System.out.println(currentDate.get());  // 2026-01-18
+
+// Lazy initialization (kreiranje objekta tek kada zatreba)
+Supplier<List<String>> createList = () -> new ArrayList<>();
+List<String> list = createList.get();  // Kreira se tek ovde!
+
+// Default vrednosti
+Supplier<String> defaultName = () -> "Anonymous";
+String name = getName().orElseGet(defaultName);
+```
+
+**Kada koristiti:** Za generisanje vrednosti, lazy initialization, default vrednosti.
+
+#### 5️⃣ BiFunction<T, U, R> - Prima dva argumenta, vraća rezultat
+
+**Signatura:** `R apply(T t, U u)`
+
+```java
+import java.util.function.BiFunction;
+
+// Sabiranje dva broja
+BiFunction<Integer, Integer, Integer> add = (a, b) -> a + b;
+System.out.println(add.apply(5, 3));  // 8
+
+// Konkatenacija stringova
+BiFunction<String, String, String> concat = (s1, s2) -> s1 + " " + s2;
+System.out.println(concat.apply("Hello", "World"));  // "Hello World"
+
+// Računanje popusta
+BiFunction<Double, Double, Double> applyDiscount = 
+    (price, discount) -> price * (1 - discount);
+System.out.println(applyDiscount.apply(100.0, 0.2));  // 80.0
+```
+
+#### 6️⃣ BiConsumer<T, U> - Prima dva argumenta, ne vraća ništa
+
+**Signatura:** `void accept(T t, U u)`
+
+```java
+import java.util.function.BiConsumer;
+
+// Štampanje para
+BiConsumer<String, Integer> printPair = (name, age) -> 
+    System.out.println(name + " is " + age + " years old");
+printPair.accept("John", 25);
+
+// Čuvanje u mapu
+Map<String, Integer> map = new HashMap<>();
+BiConsumer<String, Integer> addToMap = (key, value) -> map.put(key, value);
+addToMap.accept("one", 1);
+```
+
+#### 7️⃣ UnaryOperator<T> - Prima i vraća isti tip
+
+**Signatura:** `T apply(T t)` (specijalizacija Function<T, T>)
+
+```java
+import java.util.function.UnaryOperator;
+
+// Kvadriranje
+UnaryOperator<Integer> square = x -> x * x;
+System.out.println(square.apply(5));  // 25
+
+// Uppercase
+UnaryOperator<String> toUpper = s -> s.toUpperCase();
+System.out.println(toUpper.apply("hello"));  // "HELLO"
+```
+
+#### 8️⃣ BinaryOperator<T> - Prima dva argumenta istog tipa, vraća isti tip
+
+**Signatura:** `T apply(T t1, T t2)` (specijalizacija BiFunction<T, T, T>)
+
+```java
+import java.util.function.BinaryOperator;
+
+// Maksimum
+BinaryOperator<Integer> max = (a, b) -> a > b ? a : b;
+System.out.println(max.apply(10, 20));  // 20
+
+// String sa više karaktera
+BinaryOperator<String> longer = (s1, s2) -> 
+    s1.length() > s2.length() ? s1 : s2;
+System.out.println(longer.apply("hi", "hello"));  // "hello"
+```
+
+### 📋 Brza referenca - Funkcionalni interfejsi
+
+| Interfejs | Metoda | Parametri | Povratna vrednost | Primer |
+|-----------|--------|-----------|-------------------|--------|
+| `Predicate<T>` | `test()` | T | boolean | `x -> x > 0` |
+| `Function<T,R>` | `apply()` | T | R | `s -> s.length()` |
+| `Consumer<T>` | `accept()` | T | void | `x -> System.out.println(x)` |
+| `Supplier<T>` | `get()` | - | T | `() -> new Date()` |
+| `BiFunction<T,U,R>` | `apply()` | T, U | R | `(x,y) -> x+y` |
+| `BiConsumer<T,U>` | `accept()` | T, U | void | `(k,v) -> map.put(k,v)` |
+| `UnaryOperator<T>` | `apply()` | T | T | `x -> x*x` |
+| `BinaryOperator<T>` | `apply()` | T, T | T | `(a,b) -> a+b` |
+
+### 🎓 Praktičan primer - Kombinovanje lambda izraza
+
+```java
+import java.util.*;
+import java.util.function.*;
+
+public class LambdaExample {
+    public static void main(String[] args) {
+        List<Person> persons = Arrays.asList(
+            new Person("Ana", "Anić", 25),
+            new Person("Petar", "Perić", 17),
+            new Person("Marko", "Marković", 30)
+        );
+        
+        // Predicate za filtriranje
+        Predicate<Person> isAdult = p -> p.getAge() >= 18;
+        
+        // Function za transformaciju
+        Function<Person, String> getFullName = p -> 
+            p.getFirstname() + " " + p.getLastname();
+        
+        // Consumer za akciju
+        Consumer<String> printer = name -> 
+            System.out.println("Adult: " + name);
+        
+        // Kombinujemo sve zajedno
+        persons.stream()
+               .filter(isAdult)           // Samo punoletni
+               .map(getFullName)          // Izvuci puno ime
+               .forEach(printer);         // Štampaj
+        
+        // Output:
+        // Adult: Ana Anić
+        // Adult: Marko Marković
+    }
+}
+```
 Supplier<LocalDate> currentDate = () -> LocalDate.now();
 System.out.println(currentDate.get());
 ```
